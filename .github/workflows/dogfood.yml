@@ -1,0 +1,20 @@
+name: AxiomBreak Self-Dogfooding
+
+on:
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  adversarial-proof:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run AxiomBreak on Changed Code
+        uses: ./
+        with:
+          base-ref: origin/${{ github.base_ref }}
+          head-ref: HEAD
+          fail-on-regression: true
