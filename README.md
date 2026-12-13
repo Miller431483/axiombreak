@@ -6,7 +6,7 @@
 
 Differential regression testing for pull requests.
 
-Instead of leaving static review comments, `axiombreak` parses the AST diff between `base` and `head`, generates targeted unit tests around changed functions, and executes those tests against both versions in an isolated subprocess. A regression is only reported when a test passes on `base` and fails on `head`.
+Instead of leaving static review comments, `axiombreak` parses the AST diff between `base` and `head`, generates targeted unit tests around changed functions, and executes those tests against both versions in a separate subprocess. A regression is only reported when a test passes on `base` and fails on `head`.
 
 ---
 
@@ -19,7 +19,7 @@ Existing CI only runs the test suite that was written before a PR was opened. An
 1. Parse `base` and `head` ASTs to find functions whose signature, return type, exception profile, or body changed.
 2. Extract candidate boundary properties (null handling, empty inputs, zero/negative numbers, slice bounds, idempotency).
 3. Generate self-contained `unittest` harnesses (offline via AST heuristics, or via OpenAI models when `OPENAI_API_KEY` is set).
-4. Run each test in an isolated temporary directory against `base` and against `head`:
+4. Run each test in a temporary directory against `base` and against `head`:
 
 ```text
 Base     Head     Verdict
@@ -30,7 +30,7 @@ PASS     PASS     NEUTRAL_PASS        (ignored)
 FAIL     FAIL     INCOMPATIBLE_TEST   (ignored)
 ```
 
-Because every reported regression comes from an actual test process that exited `0` on `base` and non-zero on `head`, false positives from speculative static analysis are eliminated.
+Every reported regression includes a generated test that passed on the base and failed on the head. Review the test and its output to confirm that the behavior change is unintended.
 
 ---
 
@@ -123,14 +123,15 @@ Fixes verified    : 1
 
 ## GitHub Action
 
-You can run `axiombreak` on pull requests in GitHub Actions:
+Save this as `.github/workflows/axiombreak.yml` in the Python repository you want to check:
 
 ```yaml
 name: axiombreak
-
 on:
   pull_request:
-    branches: [ main ]
+
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -139,17 +140,20 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Run differential regression check
-        uses: ./
+          persist-credentials: false
+      - uses: Miller431483/axiombreak@v0.1.1
         with:
-          base-ref: origin/${{ github.base_ref }}
-          head-ref: HEAD
           fail-on-regression: true
-          openai-api-key: ${{ secrets.OPENAI_API_KEY }} # optional
 ```
 
-If `openai-api-key` is omitted, `axiombreak` runs using the offline deterministic test generator.
+The action compares the pull request's base and head commits and adds the report
+to the job summary. It uses the deterministic test generator by default, so the
+workflow needs no API key. For events other than `pull_request`, pass both
+`base-ref` and `head-ref` explicitly.
+
+The runner executes the compared Python code and generated tests. A temporary
+directory and subprocess do not provide a security boundary. Use an ephemeral
+runner with read-only permissions and no secrets for untrusted pull requests.
 
 ---
 

@@ -37,22 +37,29 @@ def _get_git_file_content(ref: str, file_path: str) -> Optional[str]:
         return None
 
 
-def _get_changed_python_files(base_ref: str, head_ref: str) -> List[str]:
-    try:
-        proc = subprocess.run(
-            ["git", "diff", "--name-only", base_ref, head_ref],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            check=True,
-        )
-        return [
-            line.strip()
-            for line in proc.stdout.splitlines()
-            if line.strip().endswith(".py")
-        ]
-    except Exception:
-        return []
+def _resolve_git_commit(ref: str) -> str:
+    proc = subprocess.run(
+        ["git", "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode:
+        raise click.UsageError(f"Could not resolve Git commit {ref!r}. Fetch both refs before comparing.")
+    return proc.stdout.strip()
+
+
+def _get_changed_python_files(base_commit: str, head_commit: str) -> List[str]:
+    proc = subprocess.run(
+        [
+            "git", "diff", "--name-only", "--no-renames", "--diff-filter=M", "-z",
+            base_commit, head_commit, "--",
+        ],
+        capture_output=True,
+    )
+    if proc.returncode:
+        message = os.fsdecode(proc.stderr).strip()
+        raise click.UsageError(f"Could not compare Git commits: {message}")
+    return [os.fsdecode(path) for path in proc.stdout.split(b"\0") if path.endswith(b".py")]
 
 
 @click.group()
@@ -108,13 +115,15 @@ def falsify(
             h_code = f.read()
         file_pairs.append((head_file, b_code, h_code))
     elif base_ref and head_ref:
-        files = [target_file] if target_file else _get_changed_python_files(base_ref, head_ref)
+        base_commit = _resolve_git_commit(base_ref)
+        head_commit = _resolve_git_commit(head_ref)
+        files = [target_file] if target_file else _get_changed_python_files(base_commit, head_commit)
         if not files:
             click.echo("No changed Python files found between the given refs.")
             sys.exit(0)
         for fp in files:
-            b_code = _get_git_file_content(base_ref, fp)
-            h_code = _get_git_file_content(head_ref, fp)
+            b_code = _get_git_file_content(base_commit, fp)
+            h_code = _get_git_file_content(head_commit, fp)
             if b_code is not None and h_code is not None:
                 file_pairs.append((fp, b_code, h_code))
         if not file_pairs:

@@ -1,4 +1,6 @@
 import os
+import subprocess
+from pathlib import Path
 import unittest
 from click.testing import CliRunner
 from axiombreak.cli import main
@@ -62,6 +64,32 @@ class TestCLI(unittest.TestCase):
         )
         self.assertEqual(res.exit_code, 1)
         self.assertIn("REGRESSION", res.output)
+
+    def test_falsify_rejects_an_unavailable_git_ref(self):
+        result = self.runner.invoke(
+            main, ["falsify", "--base-ref", "axiombreak-missing-ref", "--head-ref", "HEAD"]
+        )
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("Could not resolve Git commit", result.output)
+
+    def test_falsify_ignores_files_only_present_in_the_head(self):
+        def git(*args):
+            subprocess.run(["git", *args], check=True, capture_output=True)
+
+        with self.runner.isolated_filesystem():
+            git("init")
+            git("config", "user.name", "Axiombreak tests")
+            git("config", "user.email", "tests@example.com")
+            git("commit", "--allow-empty", "-m", "Base")
+            Path("new script.py").write_text("def added():\n    return 1\n", encoding="utf-8")
+            git("add", "new script.py")
+            git("commit", "-m", "Add a new module")
+            result = self.runner.invoke(
+                main, ["falsify", "--base-ref", "HEAD^", "--head-ref", "HEAD"]
+            )
+
+        self.assertEqual(result.exit_code, 0)
+        self.assertIn("No changed Python files found", result.output)
 
 
 if __name__ == "__main__":

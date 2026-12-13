@@ -13,11 +13,11 @@ inputs:
   base-ref:
     description: 'Base git ref'
     required: false
-    default: '${{ github.base_ref || github.event.pull_request.base.sha }}'
+    default: '${{ github.event.pull_request.base.sha }}'
   head-ref:
     description: 'Head git ref'
     required: false
-    default: '${{ github.head_ref || github.sha }}'
+    default: '${{ github.event.pull_request.head.sha || github.sha }}'
   model:
     description: 'OpenAI model name'
     required: false
@@ -35,29 +35,41 @@ runs:
       with:
         python-version: '3.12'
 
-    - name: Install dependencies
+    - name: Install axiombreak
       shell: bash
-      run: |
-        python -m pip install --upgrade pip
-        pip install click httpx pyyaml tabulate
+      run: python -m pip install "$GITHUB_ACTION_PATH"
 
     - name: Run differential check
+      id: check
       shell: bash
       env:
         OPENAI_API_KEY: ${{ inputs.openai-api-key }}
+        AXIOMBREAK_BASE_REF: ${{ inputs.base-ref }}
+        AXIOMBREAK_HEAD_REF: ${{ inputs.head-ref }}
+        AXIOMBREAK_MODEL: ${{ inputs.model }}
+        AXIOMBREAK_FAIL_ON_REGRESSION: ${{ inputs.fail-on-regression }}
       run: |
-        python -m axiombreak.cli falsify \
-          --base-ref "${{ inputs.base-ref }}" \
-          --head-ref "${{ inputs.head-ref }}" \
-          --model "${{ inputs.model }}" \
+        report_dir=$(mktemp -d "$RUNNER_TEMP/axiombreak.XXXXXX")
+        report_path="$report_dir/report.md"
+        printf 'report_path=%s\n' "$report_path" >> "$GITHUB_OUTPUT"
+        regression_flag=--no-exit-on-regression
+        if [[ "$AXIOMBREAK_FAIL_ON_REGRESSION" == true ]]; then
+          regression_flag=--exit-on-regression
+        fi
+        axiombreak falsify \
+          --base-ref="$AXIOMBREAK_BASE_REF" \
+          --head-ref="$AXIOMBREAK_HEAD_REF" \
+          --model="$AXIOMBREAK_MODEL" \
           --format github \
-          --output axiombreak_report.md \
-          ${{ inputs.fail-on-regression == 'true' && '--exit-on-regression' || '' }}
+          --output "$report_path" \
+          "$regression_flag"
 
     - name: Write job summary
       if: always()
       shell: bash
+      env:
+        AXIOMBREAK_REPORT_PATH: ${{ steps.check.outputs.report_path }}
       run: |
-        if [ -f axiombreak_report.md ]; then
-          cat axiombreak_report.md >> $GITHUB_STEP_SUMMARY
+        if [[ -f "$AXIOMBREAK_REPORT_PATH" ]]; then
+          cat "$AXIOMBREAK_REPORT_PATH" >> "$GITHUB_STEP_SUMMARY"
         fi

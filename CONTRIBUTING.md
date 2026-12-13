@@ -5,7 +5,7 @@ Bug reports, test cases, and pull requests are welcome.
 ## Local setup
 
 ```bash
-git clone https://github.com/your-username/axiombreak.git
+git clone https://github.com/Miller431483/axiombreak.git
 cd axiombreak
 python -m venv .venv
 source .venv/bin/activate  # Windows: .\.venv\Scripts\activate
